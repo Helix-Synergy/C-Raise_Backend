@@ -1,20 +1,51 @@
 const User = require("../models/user");
 const Company = require("../models/company");
 const bcrypt = require("bcryptjs");
+const crypto = require("crypto");
 const generateToken = require("../utils/generateToken");
 
 // SIGNUP: Auto-detects company from email domain
 exports.signup = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
-    if (!email || !email.includes("@")) return res.status(400).json({ message: "Invalid email" });
+    const { name, email, password } = req.body || {};
+    const emailLow = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (typeof name !== "string" || name.trim().length < 2 || name.trim().length > 100 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLow) ||
+        typeof password !== "string" || password.length < 8 || password.length > 128) {
+      return res.status(400).json({ message: "Provide a valid name, email, and password (8–128 characters)." });
+    }
 
-    const companyDomain = email.split("@")[1]?.toLowerCase();
-    if (!companyDomain) return res.status(400).json({ message: "Invalid domain" });
+    const companyDomain = emailLow.split("@")[1];
+    if (!/^[a-z0-9.-]+\.[a-z]{2,63}$/.test(companyDomain)) {
+      return res.status(400).json({ message: "Invalid company email domain" });
+    }
 
     // Check Case-insensitive Company
     const company = await Company.findOne({
-      name: { $regex: new RegExp(`^${companyDomain}$`, "i") },
+      name: { $regex: new RegExp(`^${companyDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\name: { $regex: new RegExp(`^${companyDomain}$`, "i") },")}const User = require("../models/user");
+const Company = require("../models/company");
+const bcrypt = require("bcryptjs");
+const generateToken = require("../utils/generateToken");
+
+// SIGNUP: Auto-detects company from email domain
+exports.signup = async (req, res) => {
+  try {
+    const { name, email, password } = req.body || {};
+    const emailLow = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (typeof name !== "string" || name.trim().length < 2 || name.trim().length > 100 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLow) ||
+        typeof password !== "string" || password.length < 8 || password.length > 128) {
+      return res.status(400).json({ message: "Provide a valid name, email, and password (8–128 characters)." });
+    }
+
+    const companyDomain = emailLow.split("@")[1];
+    if (!/^[a-z0-9.-]+\.[a-z]{2,63}$/.test(companyDomain)) {
+      return res.status(400).json({ message: "Invalid company email domain" });
+    }
+
+    // Check Case-insensitive Company
+    const company = await Company.findOne({
+      , "i") },
     });
     
     if (!company) {
@@ -23,7 +54,6 @@ exports.signup = async (req, res) => {
       });
     }
 
-    const emailLow = email.toLowerCase();
     const existingUser = await User.findOne({ email: emailLow });
     if (existingUser) return res.status(400).json({ message: "User exists with this email" });
 
@@ -55,72 +85,29 @@ exports.signup = async (req, res) => {
   }
 };
 
-// LOGIN: Universal Admin + Standard Login
+// LOGIN: standard credential verification only. There is no shared or default admin password.
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body;
-    if (!email || !password) return res.status(400).json({ message: "Email and password required" });
+    const { email, password } = req.body || {};
+    const emailLow = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (!emailLow || typeof password !== "string" || !password) {
+      return res.status(400).json({ message: "Email and password required" });
+    }
 
-    const emailLow = email.toLowerCase();
+    const user = await User.findOne({ email: emailLow });
+    if (!user) return res.status(401).json({ message: "Invalid credentials" });
 
-    // --- CASE 1: Universal Admin (admin@company with password admin) ---
-    if (emailLow.startsWith("admin@") && password === "admin") {
-      const companyDomain = emailLow.split("@")[1];
-      if (!companyDomain) return res.status(400).json({ message: "Invalid admin format" });
-
-      // Find or Create Company using domain (always lowercase)
-      let company = await Company.findOne({
-        name: { $regex: new RegExp(`^${companyDomain}$`, "i") },
-      });
-      if (!company) {
-        company = await Company.create({ name: companyDomain, domain: companyDomain });
-        console.log(`🏢 Universal-Admin: Created NEW company - ${companyDomain}`);
-      }
-
-      // Check for Existing User with this email
-      let admin = await User.findOne({ email: emailLow });
-      
-      if (!admin) {
-        // Create new admin
-        const hashedAdminPassword = await bcrypt.hash("admin", 10);
-        admin = await User.create({
-          name: `${companyDomain} Admin`,
-          email: emailLow,
-          password: hashedAdminPassword,
-          role: "admin",
-          companyId: company._id,
-        });
-        console.log(`🛡️ Created NEW admin: ${emailLow}`);
-      } else {
-        // Upgrade existing user and ensure the correct company record
-        admin.role = "admin";
-        admin.companyId = company._id;
-        await admin.save();
-        console.log(`🛡️ Logged in/Upgraded admin: ${emailLow}`);
-      }
-
-      return res.json({
-        message: "Admin Successful",
-        token: generateToken(admin),
-        user: {
-          _id: admin._id,
-          name: admin.name,
-          email: admin.email,
-          role: admin.role,
-          companyId: admin.companyId,
-          companyName: companyDomain,
-        },
+    // The former universal admin credential is disabled for all admin accounts.
+    if (user.role === "admin" && password === "admin") {
+      return res.status(401).json({
+        message: "The default admin password is disabled. Reset this account using the secure admin bootstrap procedure."
       });
     }
 
-    // --- CASE 2: Standard Login ---
-    const user = await User.findOne({ email: emailLow });
-    if (!user) return res.status(400).json({ message: "Invalid credentials" });
-
     const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) return res.status(400).json({ message: "Invalid credentials" });
+    if (!isMatch) return res.status(401).json({ message: "Invalid credentials" });
 
-    res.json({
+    return res.json({
       message: "Login Successful",
       token: generateToken(user),
       user: {
@@ -133,47 +120,93 @@ exports.login = async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("Login failed:", error.message);
+    return res.status(500).json({ message: "Unable to log in" });
   }
 };
 
-// CREATE-ADMIN: Manual Admin Creation
+// One-time bootstrap/recovery endpoint protected by a deployment-only secret.
+// Remove ADMIN_BOOTSTRAP_TOKEN from the hosting environment once provisioning is complete.
 exports.createAdmin = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
-    if (!email || !email.includes("@")) return res.status(400).json({ message: "Invalid email" });
-
-    const domain = email.split("@")[1]?.toLowerCase();
-    
-    // Find or Create Company using domain
-    let company = await Company.findOne({
-      name: { $regex: new RegExp(`^${domain}$`, "i") },
-    });
-    if (!company) {
-      company = await Company.create({ name: domain, domain: domain });
+    const expected = process.env.ADMIN_BOOTSTRAP_TOKEN || "";
+    const supplied = req.get("x-admin-bootstrap-token") || "";
+    const expectedBuffer = Buffer.from(expected);
+    const suppliedBuffer = Buffer.from(supplied);
+    if (!expected) {
+      return res.status(503).json({ message: "Admin bootstrap is disabled" });
+    }
+    if (expectedBuffer.length !== suppliedBuffer.length ||
+        !crypto.timingSafeEqual(expectedBuffer, suppliedBuffer)) {
+      return res.status(401).json({ message: "Unauthorized" });
     }
 
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const admin = await User.create({
-      name: name || `${domain} Admin`,
-      email: email.toLowerCase(),
-      password: hashedPassword,
-      role: "admin",
-      companyId: company._id, // Mapping the domain to companyId as per schema
-    });
+    const { name, email, password } = req.body || {};
+    const emailLow = typeof email === "string" ? email.trim().toLowerCase() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLow) ||
+        typeof password !== "string" || password.length < 12 || password.length > 128) {
+      return res.status(400).json({ message: "Provide a valid email and an admin password of 12–128 characters." });
+    }
 
-    res.status(201).json(admin);
+    const domain = emailLow.split("@")[1];
+    if (!/^[a-z0-9.-]+\.[a-z]{2,63}$/.test(domain)) {
+      return res.status(400).json({ message: "Invalid company email domain" });
+    }
+
+    let company = await Company.findOne({ name: domain });
+    if (!company) {
+      company = await Company.create({ name: domain, domain });
+    }
+
+    const existingAdmin = await User.findOne({ companyId: company._id, role: "admin" });
+    if (existingAdmin && existingAdmin.email !== emailLow) {
+      return res.status(409).json({ message: "An admin already exists for this company. Ask that admin to provision additional administrators." });
+    }
+
+    let admin = existingAdmin || await User.findOne({ email: emailLow });
+    const hashedPassword = await bcrypt.hash(password, 12);
+    if (!admin) {
+      admin = await User.create({
+        name: typeof name === "string" && name.trim() ? name.trim() : `${domain} Admin`,
+        email: emailLow,
+        password: hashedPassword,
+        role: "admin",
+        companyId: company._id,
+      });
+    } else {
+      // Bootstrap recovery can reset the existing company admin, but cannot elevate
+      // a different employee while another company admin exists.
+      admin.name = typeof name === "string" && name.trim() ? name.trim() : admin.name;
+      admin.email = emailLow;
+      admin.password = hashedPassword;
+      admin.role = "admin";
+      admin.companyId = company._id;
+      await admin.save();
+    }
+
+    return res.status(existingAdmin ? 200 : 201).json({
+      message: existingAdmin ? "Admin credentials reset successfully" : "Admin created successfully",
+      token: generateToken(admin),
+      user: {
+        _id: admin._id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role,
+        companyId: admin.companyId,
+      },
+    });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("Admin bootstrap failed:", error.message);
+    return res.status(500).json({ message: "Unable to bootstrap admin account" });
   }
 };
 
 // CHANGE PASSWORD
 exports.changePassword = async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
-    if (!currentPassword || !newPassword) {
-      return res.status(400).json({ message: "Current and new password required" });
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || typeof newPassword !== "string" || newPassword.length < 12 || newPassword.length > 128) {
+      return res.status(400).json({ message: "Current password and a new password of 12–128 characters are required" });
     }
 
     const user = await User.findById(req.user._id);
