@@ -1,11 +1,7 @@
-// middleware/roleMiddleware.js
-
-// Only Admin can access
+// Only an authenticated Admin can access this middleware-protected route.
 exports.adminOnly = (req, res, next) => {
-  if (req.user.role !== "admin") {
-    return res.status(403).json({
-      message: "Access denied. Admin only."
-    });
+  if (req.user?.role !== "admin") {
+    return res.status(403).json({ message: "Access denied. Admin only." });
   }
-  next();
+  return next();
 };
