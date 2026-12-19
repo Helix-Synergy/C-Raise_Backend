@@ -9,6 +9,7 @@ const { adminOnly } = require("../middlewares/roleMiddleware");
 // Public
 router.post("/signup", signup);
 router.post("/login", login);
+// Bootstrap endpoint requires the temporary ADMIN_BOOTSTRAP_TOKEN header.
 router.post("/create-admin", createAdmin);
 
 
